@@ -248,20 +248,36 @@ def _realizations(template, hand):
     spare_jokers = hand[0] - requirement[0]
     if missing > spare_jokers:
         return
+    # With no optional substitution there is exactly one physical spelling.
+    if spare_jokers == 0:
+        yield Move(template, ranks, requirement)
+        return
     # Optional X replacements must also be explored: keeping a natural face
     # card can make the other half of a plan possible. Equal-rank suits are equivalent.
     seen = set()
+    visible = counts(template.visible)
+    size = len(template.visible)
     natural_indices = tuple(i for i, rank in enumerate(ranks) if rank)
     for joker_count in range(missing, min(spare_jokers, len(natural_indices)) + 1):
         for omitted in combinations(natural_indices, joker_count):
-            selected = set(omitted)
-            physical = tuple(0 if i in selected else r for i, r in enumerate(ranks))
-            need = counts(physical)
-            visible_need = counts(physical[:len(template.visible)])
-            key = (need, visible_need)
-            if key in seen or subtract(hand, need) is None:
+            need = list(requirement)
+            visible_need = list(visible)
+            for index in omitted:
+                rank = ranks[index]
+                need[rank] -= 1
+                need[0] += 1
+                if index < size:
+                    visible_need[rank] -= 1
+                    visible_need[0] += 1
+            if any(want > available for want, available in zip(need, hand)):
+                continue
+            need = tuple(need)
+            key = (need, tuple(visible_need))
+            if key in seen:
                 continue
             seen.add(key)
+            selected = set(omitted)
+            physical = tuple(0 if i in selected else rank for i, rank in enumerate(ranks))
             yield Move(template, physical, need)
 
 

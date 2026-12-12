@@ -13,6 +13,7 @@ import time
 
 from .opening_master import (CAPACITY, ZERO, Move, Plan, Template, counts,
                              subtract, hand_counts, _realizations, bind_move)
+from .move_safety import natural_sequence, special_exposed
 from .post_all_out_master import Solver, Config, SearchLimit, catalog, knowledge_key, move_resource_key
 import cpu_player as diamond
 from registered_primes import registered_value_encodings
@@ -139,6 +140,8 @@ class DoubleCeilingSolver(Solver):
         super().__init__(cpu, room, Config(hand_sizes=config.hand_sizes,
                          max_nodes=config.double_max_nodes, budget_ms=config.budget_ms))
         self.reuse_prepared(prepared)
+        self.collect_candidate_diagnostics = config.collect_candidate_diagnostics
+        self.remainder_misses = 0
         self.response_templates = defaultdict(list)
         templates = list(catalog(*self.knowledge, for_responses=True))
         templates += [Template('prime',1729,r) for r in registered_value_encodings(1729,max_cards=4)]
@@ -344,20 +347,27 @@ class DoubleCeilingSolver(Solver):
         self.respond_cache[key] = (None,failure)
         return None,failure
 
-    def nominal_candidates(self, hand, size, *, inclusive=True):
+    def nominal_candidates(self, hand, size, *, inclusive=True, ordinary_rally=False):
+        hand_size = sum(hand)
+        if hand_size < 3 * size:
+            return
         trumps = sorted(self.by_size[size],key=lambda m:(-(m.value or 10**100),m.key))
         for trump in trumps:
             self.tick()
+            if hand_size - trump.used_count < 2 * size:
+                continue
+            if ordinary_rally and special_exposed(trump):
+                continue
             reason = self.ceiling_reason(trump,hand)
             if reason is None or not self.certain(trump,hand,inclusive=inclusive):
                 continue
             after_t = subtract(hand,trump.need)
-            if sum(after_t) < 2*size:
-                continue
             # The same T value may use different X/material resources.
             for middle in sorted(self.fitting_moves(after_t,size),key=lambda m:(-m.value,m.key)):
                 self.tick()
                 if middle.value >= (trump.value or 10**100) or middle.cut:
+                    continue
+                if ordinary_rally and special_exposed(middle):
                     continue
                 left = subtract(after_t,middle.need)
                 if left is None or sum(left) < size:
@@ -366,15 +376,24 @@ class DoubleCeilingSolver(Solver):
                     self.tick()
                     if lead.cut or lead.value >= middle.value:
                         continue
+                    if ordinary_rally:
+                        if special_exposed(lead):
+                            continue
+                        if (lead.need[0] or middle.need[0] or trump.need[0]) and not natural_sequence(
+                            hand, (lead, middle, trump)
+                        ):
+                            continue
                     tail_hand = subtract(left,lead.need)
                     if tail_hand is None:
                         continue
                     tail = self.control_tail(tail_hand)
                     if tail is None:
-                        self.candidates.append(dict(id=len(self.candidates)+1,hand_size=sum(hand),face_count=faces(hand),n=size,
-                            L=lead.summary(),M=middle.summary(),T=trump.summary(),T_certain_reason=reason,
-                            remainder=list(tail_hand),remainder_steps=None,status='unproved',mate=False,timeout=False,
-                            attempts=[],unresolved_response=dict(status='unproved',reason='remainder-not-certified')))
+                        self.remainder_misses += 1
+                        if self.collect_candidate_diagnostics:
+                            self.candidates.append(dict(id=len(self.candidates)+1,hand_size=hand_size,face_count=faces(hand),n=size,
+                                L=lead.summary(),M=middle.summary(),T=trump.summary(),T_certain_reason=reason,
+                                remainder=list(tail_hand),remainder_steps=None,status='unproved',mate=False,timeout=False,
+                                attempts=[],unresolved_response=dict(status='unproved',reason='remainder-not-certified')))
                         continue
                     yield lead,middle,trump,tail,tail_hand,reason
 
@@ -444,7 +463,8 @@ class DoubleCeilingSolver(Solver):
                     elapsed_ms=1000*(time.perf_counter()-self.started),nodes=self.nodes,
                     timed_out=self.timed_out,completed_sizes=self.completed_sizes,
                     hand_size=sum(self.original_hand),face_count=faces(self.original_hand),
-                    candidates=self.candidates,best=self.best.summary() if self.best else None,
+                    candidates=self.candidates,remainder_misses=self.remainder_misses,
+                    best=self.best.summary() if self.best else None,
                     certificate=self.certificate(self.best.root) if self.best else None,
                     response_compression='below-M-or-at-least-M/by-visible-physical-face-count',
                     certain_policy='listed-or-leading-K-lock-or-face-count-lock')

@@ -7,7 +7,7 @@ import time
 from .opening_master import ZERO, subtract, hand_counts
 from .post_all_out_master import Config, SearchLimit
 from .master_budget import check as check_master_budget
-from .move_safety import special_exposed, natural_sequence
+from .move_safety import natural_sequence
 from .double_ceiling import DoubleCeilingSolver, DoublePlan, add, visible_need
 
 
@@ -193,9 +193,9 @@ class ThreeStepSolver(DoubleCeilingSolver):
                 self.config = Config(max_nodes=None if total is None else total*(index+1)//12,
                                      budget_ms=self.config.budget_ms)
                 try:
-                    for lead, middle, trump, tail, remaining, _ in self.nominal_candidates(hand, size, inclusive=False):
-                        if any(special_exposed(m) for m in (lead, middle, trump)):
-                            continue
+                    for lead, middle, trump, tail, remaining, _ in self.nominal_candidates(
+                        hand, size, inclusive=False, ordinary_rally=True
+                    ):
                         if not natural_sequence(hand, (lead, middle, trump)+tail):
                             continue
                         held = subtract(subtract(hand, lead.need), middle.need)
@@ -227,14 +227,18 @@ class ThreeStepSolver(DoubleCeilingSolver):
         return self.ranked[0] if self.ranked else None
 
     def summary_three(self):
-        ranked = self.ranked if self.ranked is not None else self.rank_plans(self.original_hand)
         tiers = {}
-        for plan in ranked:
-            if str(plan.tier) not in tiers:
-                tiers[str(plan.tier)] = plan.summary()
+        count = len(self.three_plans)
+        if self.collect_candidate_diagnostics:
+            ranked = self.ranked if self.ranked is not None else self.rank_plans(self.original_hand)
+            count = len(ranked)
+            for plan in ranked:
+                if str(plan.tier) not in tiers:
+                    tiers[str(plan.tier)] = plan.summary()
         return dict(nodes=self.nodes, timed_out=self.timed_out,
                     exhaustive=not self.timed_out and self.certified is None,
-                    completed_sizes=self.completed_sizes, candidates=len(ranked), by_tier=tiers,
+                    completed_sizes=self.completed_sizes, candidates=count, by_tier=tiers,
+                    remainder_misses=self.remainder_misses,
                     elapsed_ms=1000*(time.perf_counter()-self.started))
 
 

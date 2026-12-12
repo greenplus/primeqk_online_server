@@ -100,7 +100,7 @@ def tactics_summary(trace):
             for k in ('double_ceiling', 'three_step')) or trace.get('timed_out', False))
 
 
-def draw_path(cpu, room, config, prepared=None):
+def draw_path(cpu, room, config, prepared=None, *, resources=None):
     """Read an entire legal known sequence; reaching an unknown draw is enough."""
     player, state = copy(cpu), public_room(room)
     player.hand = list(cpu.hand)
@@ -128,7 +128,8 @@ def draw_path(cpu, room, config, prepared=None):
                     known_draw_lookahead_length=path.count('draw'), steps=audits)
             prepared = base
         else:
-            resources = certain_resources(player, state, config, prepared)
+            if resources is None or not resources['complete']:
+                resources = certain_resources(player, state, config, prepared)
             if not resources['safe_57_count']:
                 complete = resources['complete'] and not any(r.get('tactics', {}).get('timed_out') for r in audits)
                 return [], dict(reason='KNOWN_DRAW_NO_NEW_TACTIC' if complete else 'KNOWN_DRAW_UNPROVED',
@@ -139,6 +140,7 @@ def draw_path(cpu, room, config, prepared=None):
             path.append('57')
             audits.append(dict(action='57', physical_ranks=[5, 7], certain=resources))
             prepared = None
+            resources = None
             # Intentionally no search here: the next operation is the new draw.
 
 
@@ -328,7 +330,8 @@ def choose_after_all_out(cpu, room, fallback, config, *, before_fallback=None):
         phase['log']['initial_certain'] = resources
     if phase.get('pending') == 'draw':
         phase['log']['after_draw'].append(dict(tactics=tactics_summary(trace), certain=resources))
-    path, look = draw_path(cpu, room, config, base) if config.draw_57 else ([], dict(reason='DRAW_57_DISABLED'))
+    path, look = (draw_path(cpu, room, config, base, resources=resources) if config.draw_57
+                  else ([], dict(reason='DRAW_57_DISABLED')))
     cpu.last_decision_timed_out |= look.get('search_complete') is False
     phase['log'].update(next_card_known=bool(next_known(public_room(room))), lookahead=look)
     if path:

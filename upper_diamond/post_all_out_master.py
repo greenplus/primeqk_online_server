@@ -39,6 +39,7 @@ class Config:
     three_max_nodes: int | None = None
     draw_57: bool = True
     pre_hnp: bool = True
+    collect_candidate_diagnostics: bool = True
 
 
 @lru_cache(maxsize=8)
@@ -64,6 +65,21 @@ def catalog(primes, entries, allow_composite, for_responses=False):
 def knowledge_key(cpu, room):
     return (tuple(sorted(cpu.registered_primes)), tuple(cpu.registered_composite_entries),
             bool(room.rule.allow_composite))
+
+
+@lru_cache(maxsize=8)
+def response_catalog(knowledge):
+    unique = {(len(t.visible), t.value, counts(t.ranks),
+               t.kind == 'cut' or (t.kind == 'prime' and t.value in (57, 1729)))
+              for t in catalog(*knowledge, for_responses=True)}
+    for ranks in registered_value_encodings(1729, max_cards=4):
+        unique.add((len(ranks), 1729, counts(ranks), True))
+    grouped = defaultdict(list)
+    for size, value, need, special in sorted(unique):
+        if size <= 10:
+            grouped[size].append((value, need, special))
+    return tuple((size, tuple(sorted(rows, key=lambda row: row[0] or 10**100, reverse=True)))
+                 for size, rows in grouped.items())
 
 
 def sequence_key(sequence):
@@ -143,17 +159,7 @@ class Solver:
         if getattr(cpu, 'cpu_key', None) in ALPHA_POLICY_KEYS and not room.reverse_order:
             self.listed = TRUMP_VALUES
             self.alpha_replies = trump_replies(*self.knowledge)
-        self.responses = defaultdict(list)
-        unique = {(len(t.visible), t.value, counts(t.ranks),
-                   t.kind == 'cut' or (t.kind == 'prime' and t.value in (57, 1729)))
-                  for t in catalog(*self.knowledge, for_responses=True)}
-        for ranks in registered_value_encodings(1729, max_cards=4):
-            unique.add((len(ranks), 1729, counts(ranks), True))
-        for size, value, need, special in sorted(unique):
-            if size <= 10:
-                self.responses[size].append((value, need, special))
-        for rows in self.responses.values():
-            rows.sort(key=lambda row: (row[0] if row[0] else 10**100), reverse=True)
+        self.responses = defaultdict(tuple, response_catalog(self.knowledge))
         self.opponent_count = diamond.platinum_opponent_hand_count(cpu, room)
         self.proof_cache = {}
         self.maximum_cache = {}
@@ -197,8 +203,7 @@ class Solver:
         moves = []
         for template in self.catalog:
             self.tick()
-            if physically_possible(counts(template.ranks), hand):
-                moves.extend(_realizations(template, hand))
+            moves.extend(_realizations(template, hand))
         # Physical needs (including optional X use and expression material) stay distinct.
         self.moves = normalize_moves(moves)
         for move in self.moves:
@@ -362,14 +367,14 @@ class Solver:
 
     def direct_control_tail(self, held):
         """Fast existing Certified gate: a control followed by an exact finish."""
-        for finish in self.moves:
+        for need, finishes in self.by_need.items():
             self.tick()
-            control_need = subtract(held, finish.need)
+            control_need = subtract(held, need)
             if control_need is None:
                 continue
             for control in self.by_need.get(control_need, ()):
                 if self.free_control_certain(control, held):
-                    return (control, finish)
+                    return (control, finishes[0])
         return None
 
     def safe_lead(self, lead, trump, held_after_lead):
@@ -412,25 +417,33 @@ class Solver:
             return
         found = []
         leads_by_need = defaultdict(list)
-        fitting = self.fitting_moves(remaining)
-        for lead in fitting:
+        for lead in self.fitting_moves(remaining, size):
             self.tick()
-            if lead.size == size and not lead.cut:
+            if not lead.cut:
                 leads_by_need[lead.need].append(lead)
-        seen = set()
-        for finish in fitting:
+        exact = {}
+        for lead_need in leads_by_need:
             self.tick()
-            lead_need = subtract(remaining, finish.need)
-            if lead_need is None or finish.used_count < sum(lead_need):
+            finish_need = subtract(remaining, lead_need)
+            if sum(finish_need) < sum(lead_need):
                 continue
-            for lead in leads_by_need.get(lead_need, ()):
-                if lead.key not in seen:
-                    seen.add(lead.key)
-                    found.append((lead, (finish,)))
-                    yield lead, (finish,)
+            for finish in self.by_need.get(finish_need, ()):
+                self.tick()
+                if not uses_spare_natural(finish, remaining):
+                    exact[lead_need] = finish
+                    break
+        # Preserve the original finish-first order without enumerating all
+        # other display sizes and all spellings of the same physical split.
+        for need in sorted(exact, key=lambda need: (-exact[need].used_count, exact[need].key)):
+            finish = exact[need]
+            for lead in leads_by_need[need]:
+                self.tick()
+                found.append((lead, (finish,)))
+                yield found[-1]
         for need, leads in leads_by_need.items():
-            for lead in leads:
-                if lead.key not in seen:
+            if need not in exact:
+                for lead in leads:
+                    self.tick()
                     found.append((lead, None))
                     yield lead, None
         self.partition_cache[key] = tuple(found)
@@ -492,7 +505,8 @@ class Solver:
                         if self.ceiling_reason(trump, held) is None:
                             continue
                         if not self.certain(trump, held, inclusive=True):
-                            if self.maximum_response(trump.size, held) == trump.value:
+                            if (self.config.collect_candidate_diagnostics
+                                    and self.maximum_response(trump.size, held) == trump.value):
                                 replies = self.possible_responses(trump, held, inclusive=True)
                                 if replies and all(v == trump.value and not special for v, _, special in replies):
                                     self.equal_only_candidates.append(dict(lead=lead.summary(), trump=trump.summary(), mate=False))
@@ -514,7 +528,7 @@ class Solver:
                         self.plans.append(plan)
                         self.stats[self.ceiling_reason(trump, held)] += 1
                         found = True
-                    if not found:
+                    if self.config.collect_candidate_diagnostics and not found:
                         failed.append((trump, remaining))
             existing = self.control_tail(hand)
             if existing:

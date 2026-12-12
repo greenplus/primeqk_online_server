@@ -7,11 +7,11 @@ that could have been drawn earlier. No weights or fitted parameters are used.
 """
 from functools import cmp_to_key, lru_cache
 from copy import copy
-from itertools import combinations
 
 import cpu_player as diamond
 from .master_budget import check
-from .opening_master import CAPACITY, ZERO, Move, Template, _realizations, bind_move, counts, hand_counts, physically_possible, subtract
+from .opening_master import CAPACITY, ZERO, Template, bind_move, hand_counts, physically_possible, subtract
+from .opening_master import _realizations as realizations
 from .master_alpha import ALPHA_POLICY_KEYS, TRUMP_VALUES, trump_replies
 from .post_all_out_master import knowledge_key
 from .revolution_master import catalog
@@ -27,49 +27,6 @@ def templates_by_size(key):
     for template in templates:
         rows.setdefault(len(template.ranks), []).append(template)
     return {size: tuple(group) for size, group in rows.items()}
-
-
-def realizations(template, hand):
-    """Same order and deduplication as _realizations, counting before building.
-
-    Most X-position combinations fail physical capacity. Compute their rank
-    counts first; allocate physical tuples only for distinct feasible moves.
-    """
-    ranks = template.ranks
-    if len(ranks) > sum(hand):
-        return
-    if template.kind == 'cut':
-        yield from _realizations(template, hand)
-        return
-    requirement = counts(ranks)
-    missing = sum(max(0, requirement[r]-hand[r]) for r in range(1, 14))
-    spare_jokers = hand[0] - requirement[0]
-    if missing > spare_jokers:
-        return
-    visible = counts(template.visible)
-    size = len(template.visible)
-    seen = set()
-    natural_indices = tuple(i for i, rank in enumerate(ranks) if rank)
-    for joker_count in range(missing, min(spare_jokers, len(natural_indices))+1):
-        for omitted in combinations(natural_indices, joker_count):
-            need = list(requirement)
-            visible_need = list(visible)
-            for i in omitted:
-                need[ranks[i]] -= 1
-                need[0] += 1
-                if i < size:
-                    visible_need[ranks[i]] -= 1
-                    visible_need[0] += 1
-            if any(n > h for n, h in zip(need, hand)):
-                continue
-            need = tuple(need)
-            key = (need, tuple(visible_need))
-            if key in seen:
-                continue
-            seen.add(key)
-            selected = set(omitted)
-            physical = tuple(0 if i in selected else r for i, r in enumerate(ranks))
-            yield Move(template, physical, need)
 
 
 @lru_cache(maxsize=32768)
@@ -329,7 +286,9 @@ def known_draw_finish(cpu, room):
     child.hand = list(cpu.hand) + [dict(card)]
     state = copy(room)
     state.has_drawn = True
-    search = ControlSearch(child, state)
+    from .indexed_control import IndexedControlSearch
+
+    search = IndexedControlSearch(child, state)
     move = search.finish()
     if move is None:
         return None
@@ -379,7 +338,9 @@ def choose_public_control(cpu, room):
         if valid and held == ZERO:
             cpu.master_public_control_trace = dict(reason='certified_continuation')
             return play(cpu, room, active['sequence'], 'continue')
-    search = ControlSearch(cpu, room)
+    from .indexed_control import IndexedControlSearch
+
+    search = IndexedControlSearch(cpu, room)
     finish = search.finish()
     if finish:
         cpu.master_public_control_trace = dict(reason='immediate_finish')

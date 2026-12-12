@@ -10,8 +10,9 @@ from .master_budget import CURRENT, MasterDeadline, check
 from .move_safety import uses_spare_natural
 from .opening_master import CAPACITY, ZERO, Move, Template, bind_move, counts, hand_counts, subtract
 from .post_all_out_master import knowledge_key
+from .indexed_control import IndexedControlSearch as ControlSearch
 from .public_control import (
-    ControlSearch, choose_public_control, known_draw_finish, legal, numerical_bound,
+    choose_public_control, known_draw_finish, legal, numerical_bound,
     realizations, unique_cards,
 )
 from .revolution_master import LISTED, catalog, encodings
