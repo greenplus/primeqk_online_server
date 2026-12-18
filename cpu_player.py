@@ -29,7 +29,6 @@ from upper_diamond.master_alpha import (
     KAPPA_CPU_KEY as MASTER_KAPPA_CPU_KEY,
     KAPPA_POLICY_KEYS,
     KKQJ_ENTRY,
-    TAU_CPU_KEY as MASTER_TAU_CPU_KEY,
     TAMAGO_CPU_KEY as MASTER_TAMAGO_CPU_KEY,
 )
 
@@ -5550,15 +5549,6 @@ def choose_diamond_post_all_out_kx_response_action(
         )
 
     recoveries = [record for record in records if record["full_recovery"]]
-    if cpu.cpu_key == MASTER_TAU_CPU_KEY and recoveries:
-        from upper_diamond.tau_recovery import returns_to_empty_field
-
-        recoveries = [
-            record for record in recoveries
-            if not record["kx_spent"] or returns_to_empty_field(
-                record["candidate"], record["child"].hand, cpu, room,
-            )
-        ]
     if band == "1-2" and recoveries:
         chosen = max(
             recoveries,
@@ -9963,18 +9953,6 @@ CPU_PROFILES = {
         key=MASTER_KAPPA_CPU_KEY,
         label="マスターCPU-κ",
         description="マスター素数表εを使う試験版CPUです。山札からの札の回収と、不利な手札から逆転を狙う立ち回りを改善しています。",
-        rule_keys=("std-11-n-c",),
-        knowledge=CpuKnowledgeSpec(
-            source="sample_key",
-            load_timing="always",
-            sample_key="master_epsilon_prime_table",
-        ),
-        action_selector=choose_master_epsilon_cpu_action,
-    ),
-    MASTER_TAU_CPU_KEY: CpuProfile(
-        key=MASTER_TAU_CPU_KEY,
-        label="マスターCPU-τ",
-        description="マスターCPU-κを基に、K・Xを使う回収狙いは、場が戻り山札を回収し切れると公開情報から確認できる場合に限ります。",
         rule_keys=("std-11-n-c",),
         knowledge=CpuKnowledgeSpec(
             source="sample_key",
