@@ -6,7 +6,7 @@ from . import kappa_recovery as recovery
 from .master_budget import check
 from .opening_master import CAPACITY, bind_move, counts, hand_counts, no_plan_action, subtract
 from .public_control import legal, realizations
-from .tamago_moves import catalog
+from .tamago_moves import KKJ, catalog, kkj_gap
 
 KJQJ = 13111211
 KJJ = 131111
@@ -186,8 +186,33 @@ def _follow_bluff(cpu, room, state):
     return None
 
 
+def _follow_reply(cpu, room, state):
+    """Use the free-field finish or try KKJ before resuming the stored line."""
+    book, hand = catalog(cpu, room), hand_counts(cpu.hand)
+    if not room.field:
+        if line := book.natural_tail(hand):
+            return _emit(cpu, room, 'S-take', line)
+    elif len(room.field) == 3:
+        above = int(room.last_number)
+        if plan := book.defend(hand, above):
+            return _emit(cpu, room, 'S-ready', plan[1])
+        if (state == 'follow' and not room.has_drawn and room.deck and above < KKJ
+                and not getattr(cpu, 'master_tamago_line', None) and kkj_gap(hand) == 1):
+            cpu.master_tamago_reply = 'draw'
+            cpu.diamond_last_route_kind = 'S-draw'
+            return diamond.CpuAction('draw')
+    return None
+
+
 def choose(cpu, room, fallback):
     from .master_combined import _choose_combined
+
+    turn = getattr(room, "completed_turns", -1)
+    reply = getattr(cpu, 'master_tamago_reply', None)
+    cpu.master_tamago_reply = None
+    if reply and turn == 3 and not room.reverse_order:
+        if action := _follow_reply(cpu, room, reply):
+            return action
 
     pending = getattr(cpu, 'master_tamago_line', None)
     cpu.master_tamago_line = None
@@ -204,14 +229,19 @@ def choose(cpu, room, fallback):
             if len(rebound) == len(line) and not sum(hand):
                 return _emit(cpu, room, name, rebound, stage)
 
-    turn = getattr(room, "completed_turns", -1)
     if turn == 0 and room.has_drawn and getattr(cpu, 'master_tamago_full', False):
         cpu.master_tamago_full = False
         cpu.opening_master_phase = 'done'
         return no_plan_action(cpu, room)
     if turn == 1 and len(room.field) == 3:
-        if plan := catalog(cpu, room).defend(hand_counts(cpu.hand), int(room.last_number)):
+        book, hand, above = catalog(cpu, room), hand_counts(cpu.hand), int(room.last_number)
+        if plan := book.defend(hand, above):
             return _emit(cpu, room, 'K-' + plan[0], plan[1])
+        if (room.has_drawn and not room.reverse_order and getattr(room, 'last_play_kind', None) == 'prime'
+                and (plan := book.opening_reply(hand, above))):
+            if action := _emit(cpu, room, 'S-' + plan[0], plan[1]):
+                cpu.master_tamago_reply = 'follow'
+                return action
     if state := getattr(cpu, 'master_tamago_bluff', None):
         if action := _follow_bluff(cpu, room, state):
             return action

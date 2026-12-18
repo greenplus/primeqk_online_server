@@ -3,9 +3,18 @@ from bisect import bisect_right
 from functools import lru_cache
 
 from .master_budget import check
+from .move_safety import natural_sequence, uses_spare_natural
 from .opening_master import counts, physically_possible, subtract
 from .post_all_out_master import knowledge_key
 from .public_control import realizations, templates_by_size
+
+SIX_QJ = 61211
+KKJ = 131311
+
+
+def kkj_gap(hand):
+    """Missing physical cards for KKJ after allocating jokers."""
+    return max(0, max(0, 2 - hand[13]) + max(0, 1 - hand[11]) - hand[0])
 
 
 class Table:
@@ -100,7 +109,7 @@ class Catalog:
         return None
 
     def defend(self, hand, above):
-        trumps = list(self.moves(hand, 3, max(above, 131311 - 1), 500))
+        trumps = list(self.moves(hand, 3, max(above, KKJ - 1), 500))
         for trump in trumps:
             check()
             left = subtract(hand, trump.need)
@@ -114,6 +123,55 @@ class Catalog:
             for lead in self.moves(left, 3, above, 500):
                 if lead.value < trump.value and (rest := self.tail(subtract(left, lead.need))):
                     return 'chain', [lead, trump] + rest
+        return None
+
+    def natural_tail(self, hand):
+        line = self.tail(hand)
+        return line if line and natural_sequence(hand, line) else None
+
+    def opening_reply(self, hand, above):
+        """Experiment S. Moves descend by value. A reserved trump may still be beaten."""
+        moves = [m for m in self.moves(hand, 3, above, 10000)
+                 if not uses_spare_natural(m, hand)]
+        gap_limit = min(1, kkj_gap(hand))
+        dual = auso = keep_finish = keep = bluff = None
+        tails = lru_cache(None)(self.natural_tail)
+        for lead in moves:
+            check()
+            left = subtract(hand, lead.need)
+            finish = tails(left)
+            if finish:
+                if lead.value >= SIX_QJ:
+                    return 'strong', [lead] + finish
+                if bluff is None:
+                    bluff = [lead] + finish
+            if kkj_gap(left) <= gap_limit:
+                if keep is None:
+                    keep = [lead]
+                if finish and keep_finish is None:
+                    keep_finish = [lead] + finish
+
+            # Prefer the strongest second move, then the strongest lead.
+            for trump in moves:
+                if trump.value < SIX_QJ or trump.value <= lead.value:
+                    break
+                if any(n > held for n, held in zip(trump.need, left)) or uses_spare_natural(trump, left):
+                    continue
+                if rest := tails(subtract(left, trump.need)):
+                    line = [lead, trump] + rest
+                    if finish and (dual is None or trump.value > dual[1].value):
+                        dual = line
+                    if auso is None or trump.value > auso[1].value:
+                        auso = line
+                    break
+        if dual:
+            return 'dual', dual
+        if auso:
+            return 'auso', auso
+        if keep:
+            return 'keep', keep_finish or keep
+        if bluff:
+            return 'reverse', bluff
         return None
 
     @lru_cache(16384)
