@@ -85,7 +85,7 @@ PRESETS: Dict[str, RulePreset] = {
         allow_composite=True, hyakki=True,
         move_policy=MovePolicy.COMPOSITE_ONLY_WITH_LARGE_HAND,
         normal_finish_max_hand_size=3, cpu_profile_keys=("composite_practice",),
-        description="手札4枚以上のときは合成数出しのみ。3枚以下なら通常の出札も可能。場の数に素数・素因数分解を表示。通常54枚・初期11枚・通常ペナルティ。",
+        description="手札4枚以上のときは合成数出しのみ。3枚以下なら通常の出札も可能。選択中の数に素数・素因数分解を表示。通常54枚・初期11枚・通常ペナルティ。",
     ),
     "hyakki-reverse-n": RulePreset(
         key="hyakki-reverse-n", label="nが(14-n)枚ある",
