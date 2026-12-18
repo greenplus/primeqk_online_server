@@ -27,6 +27,8 @@ from upper_diamond.master_alpha import (
     EPSILON_CPU_KEY as MASTER_EPSILON_CPU_KEY,
     EPSILON_POLICY_KEYS,
     KAPPA_CPU_KEY as MASTER_KAPPA_CPU_KEY,
+    KAPPA_POLICY_KEYS,
+    TAMAGO_CPU_KEY as MASTER_TAMAGO_CPU_KEY,
     KKQJ_ENTRY,
 )
 
@@ -5776,7 +5778,7 @@ def choose_diamond_context_action(
     tier = diamond_post_all_out_plan_tier(best, cpu, room)
 
     switched_count = False
-    if cpu.cpu_key == MASTER_KAPPA_CPU_KEY and not room.reverse_order and not has_field:
+    if cpu.cpu_key in KAPPA_POLICY_KEYS and not room.reverse_order and not has_field:
         from upper_diamond.master_kappa import choose_rally_switch
 
         replacement = choose_rally_switch(best, tier, eligible, cpu, room)
@@ -9951,6 +9953,18 @@ CPU_PROFILES = {
         key=MASTER_KAPPA_CPU_KEY,
         label="マスターCPU-κ",
         description="マスター素数表εを使う試験版CPUです。山札からの札の回収と、不利な手札から逆転を狙う立ち回りを改善しています。",
+        rule_keys=("std-11-n-c",),
+        knowledge=CpuKnowledgeSpec(
+            source="sample_key",
+            load_timing="always",
+            sample_key="master_epsilon_prime_table",
+        ),
+        action_selector=choose_master_epsilon_cpu_action,
+    ),
+    MASTER_TAMAGO_CPU_KEY: CpuProfile(
+        key=MASTER_TAMAGO_CPU_KEY,
+        label="マスターCPU Tamago",
+        description="マスターCPU-κと同じ知識で、立ち回りを改善したCPUです。",
         rule_keys=("std-11-n-c",),
         knowledge=CpuKnowledgeSpec(
             source="sample_key",

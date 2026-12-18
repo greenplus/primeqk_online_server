@@ -5816,6 +5816,7 @@ async def choose_room_cpu_action(room: Room, cpu: CpuPlayer):
         public_known_deck_bottom=deepcopy(room.public_known_deck_bottom),
         public_unknown_deck_count=room.public_unknown_deck_count,
         first_player_id=room.first_player_id, has_drawn=room.has_drawn,
+        completed_turns=room.completed_turns,
         last_number=room.last_number, reverse_order=room.reverse_order,
         last_play_hand_before=room.last_play_hand_before,
         last_play_kind=room.last_play_kind, last_play_player_id=room.last_play_player_id,

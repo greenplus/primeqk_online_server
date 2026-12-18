@@ -14,7 +14,7 @@ def _choose_previous(cpu, room, diamond_choice):
     cpu.post_all_out_master_trace = None
     cpu.second_opening_master_trace = None
     before_fallback = None
-    if cpu.cpu_key == diamond.MASTER_KAPPA_CPU_KEY:
+    if cpu.cpu_key in diamond.KAPPA_POLICY_KEYS:
         from .kappa_recovery import choose_before_diamond
         before_fallback = choose_before_diamond
 
@@ -66,7 +66,7 @@ def _choose_combined(cpu, room, diamond_choice):
                 and diamond.candidate_is_playable(steps[0], cpu, room)):
             return _choose_previous(cpu, room, diamond_choice)
     action = choose_public_control(cpu, room)
-    if cpu.cpu_key == diamond.MASTER_KAPPA_CPU_KEY:
+    if cpu.cpu_key in diamond.KAPPA_POLICY_KEYS:
         if action is not None:
             cpu.master_kappa_recovery = None
             cpu.master_kappa_comeback = None

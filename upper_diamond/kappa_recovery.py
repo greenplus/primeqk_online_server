@@ -57,6 +57,10 @@ def commit(cpu, room, kind, phase, action, *, candidate=None, **details):
 
 
 def all_out(cpu, room, kind, **details):
+    if kind == "kx" and getattr(cpu, "cpu_key", None) == diamond.MASTER_TAMAGO_CPU_KEY:
+        from .master_tamago import before_recovery
+        if action := before_recovery(cpu, room):
+            return action
     if room.field:
         payload = diamond.build_composite_practice_all_out_payload(
             cpu, room, rng=cpu.rng, require_invalid=True,

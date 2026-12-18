@@ -802,7 +802,11 @@ def choose_opening(cpu, room, diamond_choice, config=Config()):
         cpu.__dict__.update(shadow.__dict__)
         action = baseline
     else:
-        action = no_plan_action(cpu, room)
+        if getattr(cpu, 'cpu_key', None) == diamond.MASTER_TAMAGO_CPU_KEY:
+            from .master_tamago import after_draw
+            action = after_draw(cpu, room)
+        else:
+            action = no_plan_action(cpu, room)
     cpu.opening_master_phase = "after_draw" if action.kind == "draw" and not room.has_drawn else "done"
     hits, misses = evaluator.hits - before_hits, evaluator.misses - before_misses
     cpu.opening_master_trace = dict(
