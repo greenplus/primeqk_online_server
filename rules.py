@@ -25,6 +25,7 @@ class PrimeRule(Enum):
 class MovePolicy(Enum):
     STANDARD = auto()
     COMPOSITE_ONLY_WITH_SMALL_HAND_FINISH = auto()
+    COMPOSITE_ONLY_WITH_LARGE_HAND = auto()
 
 @dataclass(frozen=True)
 class RulePreset:
@@ -77,6 +78,14 @@ PRESETS: Dict[str, RulePreset] = {
         deck_rule=DeckRule.DEFAULT, hand_size=11, penalty_rule=PenaltyRule.NORMAL,
         allow_composite=True, second_joker_guarantee=True, hyakki=True,
         description="後手に10枚配り、Xがなければ残り山札からXを1枚、あれば山札の先頭を1枚追加。その後、先手に11枚配ります。通常54枚・通常ペナルティ・合成数あり。",
+    ),
+    "hyakki-composite-large-hand": RulePreset(
+        key="hyakki-composite-large-hand", label="手札4枚以上は合成数出しのみ",
+        deck_rule=DeckRule.DEFAULT, hand_size=11, penalty_rule=PenaltyRule.NORMAL,
+        allow_composite=True, hyakki=True,
+        move_policy=MovePolicy.COMPOSITE_ONLY_WITH_LARGE_HAND,
+        normal_finish_max_hand_size=3, cpu_profile_keys=("composite_practice",),
+        description="手札4枚以上のときは合成数出しのみ。3枚以下なら通常の出札も可能。場の数に素数・素因数分解を表示。通常54枚・初期11枚・通常ペナルティ。",
     ),
     "hyakki-reverse-n": RulePreset(
         key="hyakki-reverse-n", label="nが(14-n)枚ある",

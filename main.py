@@ -124,7 +124,7 @@ PLUS_TOURNAMENT_RULE_KEYS = frozenset(
     and not preset.assist_enabled
     and not preset.registration_enabled
     and not preset.hnp_challenge_enabled
-    and preset.move_policy == MovePolicy.STANDARD
+    and preset.move_policy in (MovePolicy.STANDARD, MovePolicy.COMPOSITE_ONLY_WITH_LARGE_HAND)
     and not preset.multiplayer_enabled
 )
 TOURNAMENT_RUNS_BY_ROOM: dict[str, TournamentRun] = {}
@@ -438,6 +438,8 @@ def is_valid_prime_for_player(n: int, player: "Player", rule: RulePreset) -> boo
 def normal_play_allowed_for_player(player: "Player", rule: RulePreset, played_cards: List[dict]) -> bool:
     if rule.move_policy is MovePolicy.STANDARD:
         return True
+    if rule.move_policy is MovePolicy.COMPOSITE_ONLY_WITH_LARGE_HAND:
+        return 1 <= len(player.hand) <= rule.normal_finish_max_hand_size
     if rule.move_policy is not MovePolicy.COMPOSITE_ONLY_WITH_SMALL_HAND_FINISH:
         return False
     if not 1 <= len(player.hand) <= rule.normal_finish_max_hand_size:
@@ -474,6 +476,7 @@ class Room:
         self.public_unknown_deck_count = 0
         self.public_known_deck_bottom = []
         self.last_number = None     # “場に出ている”最後の数値を保持
+        self.field_number_annotation = ""
         self.last_play_player_id = None
         self.last_play_hand_before = None
         self.last_play_kind = None
@@ -632,6 +635,8 @@ class Room:
             "turn_order_ids": self.turn_order_ids,
             "revolution": self.reverse_order,
             "field_number": str(self.last_number) if self.last_number is not None else None,
+            "field_number_annotation": self.field_number_annotation if self.field and self.rule.move_policy is MovePolicy.COMPOSITE_ONLY_WITH_LARGE_HAND else "",
+            "composite_required": self.rule.move_policy is MovePolicy.COMPOSITE_ONLY_WITH_LARGE_HAND,
             "allow_composite": self.rule.allow_composite,
             "prime_rule": self.rule.prime_rule.name.lower(),
             "assist_enabled": self.rule.assist_enabled,
@@ -1013,7 +1018,7 @@ def tournament_rule_payload(preset: RulePreset) -> dict:
     summary_parts = []
     if preset.multiplayer_enabled:
         summary_parts.append(f"多人数・1～{preset.max_players}人")
-    if preset.second_joker_guarantee or preset.match_digits or preset.kjqj_conversion:
+    if preset.second_joker_guarantee or preset.match_digits or preset.kjqj_conversion or preset.move_policy is MovePolicy.COMPOSITE_ONLY_WITH_LARGE_HAND:
         summary_parts.append(preset.label)
     if preset.start_revolution:
         summary_parts.append("初期革命")
@@ -1214,6 +1219,7 @@ def tournament_match_live_summary(run: TournamentRun, match_id: str) -> dict:
         ),
         "revolution": bool(room.reverse_order) if room is not None else False,
         "field_number": str(room.last_number) if room is not None and room.last_number is not None else None,
+        "field_number_annotation": room.field_number_annotation if room is not None and room.field and room.rule.move_policy is MovePolicy.COMPOSITE_ONLY_WITH_LARGE_HAND else "",
         "field": [
             {
                 "suit": card.get("suit"),
@@ -6996,7 +7002,11 @@ async def handle_prime_play(player: Player, room: Room, data: dict) -> None:
         await player.ws.send_json({
             "type": "error",
             "code": "composite_play_required",
-            "message": "この部屋では合成数出しだけが使えます。手札3枚以下では、全手札を使う通常の合法手でのみ上がれます。",
+            "message": (
+                "手札4枚以上のときは合成数出しのみ可能です。"
+                if room.rule.move_policy is MovePolicy.COMPOSITE_ONLY_WITH_LARGE_HAND
+                else "この部屋では合成数出しだけが使えます。手札3枚以下では、全手札を使う通常の合法手でのみ上がれます。"
+            ),
         })
         return
 
@@ -7151,6 +7161,7 @@ async def handle_prime_play(player: Player, room: Room, data: dict) -> None:
             player.remove_card(c)
         room.field = played_cards
         room.last_number = number
+        room.field_number_annotation = "7×13×19"
 
         # 手札更新 & ゲーム状態通知
         await player.send_hand_update()
@@ -7262,6 +7273,7 @@ async def handle_prime_play(player: Player, room: Room, data: dict) -> None:
                     "original_card": dict(c)} for c, rank in zip(played_cards, (13, 11, 12, 11))]
                   if convert_kjqj else played_cards)
     room.last_number = number
+    room.field_number_annotation = "素数"
 
     await player.send_hand_update()
 
@@ -7350,6 +7362,7 @@ def parse_and_eval_composite(
     tokens: List[dict],
     token_card_ranks: Dict[str, int],
     rule: RulePreset,
+    *, prime_factors: Optional[Dict[int, int]] = None,
 ) -> Tuple[int, List[str]]:
     """
     tokens: [{kind:'card', card_id:...} | {kind:'op', op:'×'|'^'}]
@@ -7491,6 +7504,8 @@ def parse_and_eval_composite(
 
         value = pow(base, exp)
         total_value *= value
+        if prime_factors is not None:
+            prime_factors[base] = prime_factors.get(base, 0) + exp
 
     return total_value, used_card_ids
 
@@ -7614,7 +7629,8 @@ async def handle_composite_play(player: Player, room: Room, data: dict) -> None:
 
     # 5) 合成数の構文・評価（con 側）。構文はエラー返し、計算はペナルティ。
     try:
-        number, used_ids = parse_and_eval_composite(comp_tokens, token_card_ranks, room.rule)
+        prime_factors: Dict[int, int] = {}
+        number, used_ids = parse_and_eval_composite(comp_tokens, token_card_ranks, room.rule, prime_factors=prime_factors)
         # con を全て掛け合わせた number と sel_number は一致必須（不一致は MathError → ペナルティ）
         if number != sel_number:
             raise CompositeMathError("選択カードの数と合成数の値が一致しません。")
@@ -7736,6 +7752,10 @@ async def handle_composite_play(player: Player, room: Room, data: dict) -> None:
     # field には sel 側が残る仕様。大小・一致は sel_number 基準。
     room.field = sel_cards # 合成数は流すのでカウントされない
     room.last_number = sel_number
+    room.field_number_annotation = "×".join(
+        str(base) if exp == 1 else f"{base}^{exp}"
+        for base, exp in sorted(prime_factors.items())
+    ) if room.rule.move_policy is MovePolicy.COMPOSITE_ONLY_WITH_LARGE_HAND else ""
 
     await player.send_hand_update()
     await room.update_game_state()
