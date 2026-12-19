@@ -998,6 +998,7 @@ def tournament_rule_payload(preset: RulePreset) -> dict:
         ),
         DeckRule.REVERSE_RANK_MULTIPLICITY: ("reverse_rank_multiplicity", "nが(14-n)枚ある（A～K・X2枚・計93枚）", False),
         DeckRule.RANK_MULTIPLICITY: ("rank_multiplicity", "nがn枚（A～K・X2枚・計93枚）", False),
+        DeckRule.RED_CARDS_AS_TWO: ("red_cards_as_two", "他の札の半分が2になる", False),
     }
     penalty_rules = {
         PenaltyRule.NORMAL: ("normal", "ペナルティ通常", True),
@@ -3704,6 +3705,10 @@ def build_deck(rule: RulePreset) -> List[dict]:
         random.shuffle(deck)
         return deck
     deck = generate_deck()
+    if rule.deck_rule is DeckRule.RED_CARDS_AS_TWO:
+        for card in deck:
+            if card["suit"] in ("H", "D"):
+                card["rank"] = 2
     if rule.deck_rule in (DeckRule.EVEN_HALVED, DeckRule.EVEN_HALVED_WITH_CHEFS):
         kept = []
         removed_count = 0

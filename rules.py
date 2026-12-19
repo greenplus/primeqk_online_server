@@ -10,6 +10,7 @@ class DeckRule(Enum):
     EVEN_HALVED_WITH_CHEFS = auto()
     RANK_MULTIPLICITY = auto()  # A～Kはランクnごとにn枚、ジョーカー2枚の93枚
     REVERSE_RANK_MULTIPLICITY = auto()  # A13枚～K1枚、X2枚
+    RED_CARDS_AS_TWO = auto()  # ハート・ダイヤの全カードを2にする
 
 class PenaltyRule(Enum):
     ALWAYS_1 = auto()      # 必ず1枚
@@ -63,6 +64,7 @@ class RulePreset:
             DeckRule.EVEN_HALVED_WITH_CHEFS: 54,
             DeckRule.RANK_MULTIPLICITY: 93,
             DeckRule.REVERSE_RANK_MULTIPLICITY: 93,
+            DeckRule.RED_CARDS_AS_TWO: 54,
         }[self.deck_rule]
         return deck_size // self.hand_size
 
@@ -92,6 +94,12 @@ PRESETS: Dict[str, RulePreset] = {
         deck_rule=DeckRule.REVERSE_RANK_MULTIPLICITY, hand_size=11,
         penalty_rule=PenaltyRule.NORMAL, allow_composite=True, burst_hand_size=32, hyakki=True,
         description="1が13枚～13が1枚、X2枚の計93枚。初期11枚・通常ペナルティ・合成数あり。手札32枚でバースト負け。",
+    ),
+    "hyakki-half-as-two": RulePreset(
+        key="hyakki-half-as-two", label="他の札の半分が2になる",
+        deck_rule=DeckRule.RED_CARDS_AS_TWO, hand_size=11, penalty_rule=PenaltyRule.NORMAL,
+        allow_composite=True, hyakki=True, cpu_profile_keys=("basic",),
+        description="ハートとダイヤの札はすべて2。スペード・クラブとX2枚は通常どおり。2が28枚、その他の各ランクが2枚ずつ、計54枚。初期11枚・通常ペナルティ・合成数あり。",
     ),
     "hyakki-same-digits": RulePreset(
         key="hyakki-same-digits", label="同じ桁数を出す",
