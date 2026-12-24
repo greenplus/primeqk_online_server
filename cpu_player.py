@@ -30,6 +30,8 @@ from upper_diamond.master_alpha import (
     KAPPA_POLICY_KEYS,
     KKQJ_ENTRY,
     TAMAGO_CPU_KEY as MASTER_TAMAGO_CPU_KEY,
+    MAGURO_CPU_KEY as MASTER_MAGURO_CPU_KEY,
+    TAMAGO_POLICY_KEYS,
 )
 
 
@@ -839,6 +841,17 @@ def composite_practice_future_plan(
 
 
 def build_composite_practice_all_out_payload(
+    cpu: CpuPlayer, room, rng=None, require_invalid: bool = False, *, recovery=False,
+) -> Optional[dict]:
+    payload = _random_composite_all_out_payload(cpu, room, rng, require_invalid)
+    if (require_invalid and getattr(cpu, "cpu_key", None) == MASTER_MAGURO_CPU_KEY
+            and room.field and room.deck and not room.reverse_order and room.rule.key == "std-11-n-c"):
+        from upper_diamond.maguro_recovery import reshape
+        return reshape(cpu, room, payload, recovery=recovery)
+    return payload
+
+
+def _random_composite_all_out_payload(
     cpu: CpuPlayer,
     room,
     rng=None,
@@ -7019,7 +7032,11 @@ def choose_platinum_bounded_legal_action(
             -candidate_strength(candidate, room),
         )
 
-    return candidate_to_action(max(candidates, key=score))
+    action = candidate_to_action(max(candidates, key=score))
+    if getattr(cpu, "master_maguro_rally", None):
+        from upper_diamond.maguro_mixed import rank_reply
+        return rank_reply(cpu, room, action)
+    return action
 
 
 def choose_platinum_timeout_action(
@@ -8056,6 +8073,19 @@ def build_same_count_gold_plan(
     return plan
 
 
+def _fixed_rally(cpu, room, width, validator):
+    return (len(cpu.hand) >= 30 and 5 <= width <= 9 and len(room.field or []) == width
+            and getattr(cpu, "cpu_key", None) == MASTER_MAGURO_CPU_KEY
+            and validator is gold_knowledge_number_validator
+            and getattr(room.rule, "key", "") == "std-11-n-c"
+            and not getattr(room.rule, "match_digits", False)
+            and not getattr(cpu, "diamond_revolution_strategy_active", False))
+
+
+def _rank_mask(ranks):
+    return sum(((1 << count) - 1) << (5 * rank) for rank, count in Counter(ranks).items())
+
+
 def search_same_count_gold_plans(
     cpu: CpuPlayer,
     room,
@@ -8064,7 +8094,15 @@ def search_same_count_gold_plans(
     validator: NumberValidator,
 ) -> list[dict]:
     check_cpu_search_deadline(cpu)
-    direct_tail = choose_gold_finish_tail(cpu, room, validator)
+    # In this legacy routine the field stays fixed even for hypothetical finishes.
+    # With a display above four neither composites nor X/57 cuts are available.
+    fixed = _fixed_rally(cpu, room, rally_count, validator)
+    if fixed:
+        if len(cpu.hand) % rally_count or len(cpu.hand) > max_steps * rally_count:
+            return []
+        pool = [(_rank_mask(c["ranks"]), c) for c in
+                gold_plan_candidates(cpu, room, [rally_count], validator)]
+    direct_tail = [] if fixed else choose_gold_finish_tail(cpu, room, validator)
     if direct_tail:
         return [
             finalize_gold_plan(cpu, room, direct_tail, rally_count)
@@ -8093,7 +8131,8 @@ def search_same_count_gold_plans(
                 check_cpu_search_deadline(current_cpu)
                 if len(results) >= GOLD_PLAN_MAX_RESULTS_PER_COUNT * 2:
                     return
-                tail = choose_gold_finish_tail(current_cpu, room, validator)
+                tail = ([] if fixed and len(current_cpu.hand) != rally_count
+                        else choose_gold_finish_tail(current_cpu, room, validator))
                 if tail:
                     sequence = list(reversed(selected_desc)) + [last] + tail
                     plan_key = tuple(candidate_fingerprint(candidate) for candidate in sequence)
@@ -8109,7 +8148,7 @@ def search_same_count_gold_plans(
                 ):
                     return
 
-                split_plans = gold_large_finish_split_candidates(
+                split_plans = [] if fixed else gold_large_finish_split_candidates(
                     current_cpu,
                     room,
                     rally_count,
@@ -8131,7 +8170,14 @@ def search_same_count_gold_plans(
                     if len(results) >= GOLD_PLAN_MAX_RESULTS_PER_COUNT * 2:
                         return
 
-                branch_candidates = gold_plan_candidates(current_cpu, room, [rally_count], validator)
+                if fixed:
+                    missing = ~_rank_mask(c["rank"] for c in current_cpu.hand if not is_joker(c))
+                    branch_candidates = [
+                        dict(t, cards=cards_for_ranks(current_cpu.hand, t["ranks"]))
+                        for need, t in pool if not need & missing
+                    ]
+                else:
+                    branch_candidates = gold_plan_candidates(current_cpu, room, [rally_count], validator)
                 branch_candidates = [
                     candidate for candidate in branch_candidates
                     if len(candidate.get("cards", [])) == rally_count
@@ -9777,6 +9823,11 @@ def choose_master_epsilon_cpu_action(cpu, room, validator=None):
     return _choose_master_cpu_action(cpu, room, validator, choose_epsilon)
 
 
+def choose_master_maguro_cpu_action(cpu, room, validator=None):
+    from upper_diamond.maguro import choose
+    return _choose_master_cpu_action(cpu, room, validator, choose)
+
+
 def _choose_master_cpu_action(cpu, room, validator, choose_combined):
     from copy import copy
 
@@ -9972,6 +10023,18 @@ CPU_PROFILES = {
             sample_key="master_epsilon_prime_table",
         ),
         action_selector=choose_master_epsilon_cpu_action,
+    ),
+    MASTER_MAGURO_CPU_KEY: CpuProfile(
+        key=MASTER_MAGURO_CPU_KEY,
+        label="マスターCPU Maguro",
+        description="マスターCPU Tamagoと同じ知識で、ラリー妨害、ブラフとその対応、革命を強化したCPUです。",
+        rule_keys=("std-11-n-c",),
+        knowledge=CpuKnowledgeSpec(
+            source="sample_key",
+            load_timing="always",
+            sample_key="master_epsilon_prime_table",
+        ),
+        action_selector=choose_master_maguro_cpu_action,
     ),
     "composite_practice": CpuProfile(
         key="composite_practice",

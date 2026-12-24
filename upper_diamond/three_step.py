@@ -7,6 +7,7 @@ import time
 from .opening_master import ZERO, subtract, hand_counts
 from .post_all_out_master import Config, SearchLimit
 from .master_budget import check as check_master_budget
+from .master_alpha import MAGURO_CPU_KEY
 from .move_safety import natural_sequence
 from .double_ceiling import DoubleCeilingSolver, DoublePlan, add, visible_need
 
@@ -184,6 +185,7 @@ class ThreeStepSolver(DoubleCeilingSolver):
         self.original_hand = hand
         if self.opponent_count is None or self.room.field or self.room.reverse_order:
             return None
+        quick = getattr(self.cpu, 'cpu_key', None) == MAGURO_CPU_KEY
         try:
             if not self.moves:
                 self.prepare(hand)
@@ -207,7 +209,22 @@ class ThreeStepSolver(DoubleCeilingSolver):
                     self.completed_sizes.append(size)
                 except SearchLimit:
                     self.timed_out = True
+                    if quick and total is None:
+                        break
             self.config = Config(max_nodes=total, budget_ms=self.config.budget_ms)
+            if quick:
+                # The dedicated double-ceiling gate has already run. Keep the
+                # ordinary ranking and only prepare the chosen line after a pass.
+                self.ranked = self.rank_plans(hand)
+                if not self.ranked:
+                    return None
+                best = self.ranked[0]
+                if not self.timed_out:
+                    try:
+                        best.pass_node = self.free_certificate(subtract(hand, best.steps[0].need))
+                    except SearchLimit:
+                        self.timed_out = True
+                return best
             # Start with the best ordinary candidate of each tier, then the rest.
             ranked = self.rank_plans(hand)
             first = {}
@@ -235,8 +252,10 @@ class ThreeStepSolver(DoubleCeilingSolver):
             for plan in ranked:
                 if str(plan.tier) not in tiers:
                     tiers[str(plan.tier)] = plan.summary()
+        skip_frontier = getattr(self.cpu, 'cpu_key', None) == MAGURO_CPU_KEY
         return dict(nodes=self.nodes, timed_out=self.timed_out,
-                    exhaustive=not self.timed_out and self.certified is None,
+                    **({"frontier_skipped": True} if skip_frontier else {}),
+                    exhaustive=not skip_frontier and not self.timed_out and self.certified is None,
                     completed_sizes=self.completed_sizes, candidates=count, by_tier=tiers,
                     remainder_misses=self.remainder_misses,
                     elapsed_ms=1000*(time.perf_counter()-self.started))

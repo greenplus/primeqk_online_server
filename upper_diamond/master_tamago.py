@@ -129,6 +129,9 @@ def before_recovery(cpu, room):
     elif not room.field and 23 <= len(cpu.hand) <= 25 and opponent == 24:
         if line := _large(catalog(cpu, room), cpu, room, hand_counts(cpu.hand)):
             return _emit(cpu, room, 'large', line)
+    if cpu.cpu_key == diamond.MASTER_MAGURO_CPU_KEY and getattr(cpu, 'master_maguro_mode', None) == 'post':
+        from .maguro_opening import after_miss
+        return after_miss(cpu, room)
     return None
 
 
@@ -141,6 +144,14 @@ def _play(cpu, room, move, label):
     return action
 
 
+def _opening_fallback(cpu, room):
+    if cpu.cpu_key == diamond.MASTER_MAGURO_CPU_KEY and getattr(cpu, 'master_maguro_mode', None) == 'Z2':
+        from .maguro_opening import offer
+        if action := offer(cpu, room):
+            return action
+    return no_plan_action(cpu, room)
+
+
 def after_draw(cpu, room):
     if (getattr(room, "completed_turns", -1) == 0 and room.has_drawn and not room.field and not room.reverse_order
             and cpu.id == room.first_player_id and len(cpu.hand) == 12 and room.opponent_hand_count == 11):
@@ -148,7 +159,7 @@ def after_draw(cpu, room):
         if not hand[13] and (move := catalog(cpu, room).bluff(hand)):
             cpu.master_tamago_bluff = 'open'
             return _play(cpu, room, move, 'bluff')
-    return no_plan_action(cpu, room)
+    return _opening_fallback(cpu, room)
 
 
 def _follow_bluff(cpu, room, state):
@@ -221,7 +232,7 @@ def choose(cpu, room, fallback):
         if legal(line[0], room):
             hand, rebound = hand_counts(cpu.hand), []
             for move in line:
-                actual = next(realizations(move.template, hand), None)
+                actual = next(iter(realizations(move.template, hand)), None)
                 if not actual:
                     break
                 hand = subtract(hand, actual.need)
@@ -232,7 +243,7 @@ def choose(cpu, room, fallback):
     if turn == 0 and room.has_drawn and getattr(cpu, 'master_tamago_full', False):
         cpu.master_tamago_full = False
         cpu.opening_master_phase = 'done'
-        return no_plan_action(cpu, room)
+        return _opening_fallback(cpu, room)
     if turn == 1 and len(room.field) == 3:
         book, hand, above = catalog(cpu, room), hand_counts(cpu.hand), int(room.last_number)
         if plan := book.defend(hand, above):

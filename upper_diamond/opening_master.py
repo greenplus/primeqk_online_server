@@ -235,6 +235,87 @@ def prime_upper_bound(available, size):
     return best
 
 
+@lru_cache(maxsize=65536)
+def _template_requirements(ranks):
+    need = counts(ranks)
+    return need, tuple((i, n) for i, n in enumerate(need) if i and n)
+
+
+def _two_joker_moves(t, h):
+    ranks = t.ranks
+    if t.kind == 'cut' or h[0] != 2 or 0 in ranks:
+        yield from _realizations(t, h)
+        return
+    if len(ranks) > sum(h):
+        return
+    need, groups = _template_requirements(ranks)
+    a = b = 0
+    for r, n in groups:
+        if n <= h[r]:
+            continue
+        d = n - h[r]
+        if b or d > 2 or (a and d == 2):
+            return
+        if a:
+            b = r
+        else:
+            a = r
+            if d == 2:
+                b = r
+    if not a:
+        yield Move(t, ranks, need)
+    visible = len(t.visible)
+    # First index for each (rank, zone), with the next duplicate only
+    # when replacing both in the same zone. Keep original combination order.
+    first = {}
+    second = {}
+    for i, r in enumerate(ranks):
+        k = r if i < visible else -r
+        if k not in first:
+            first[k] = i
+        elif k not in second:
+            second[k] = i
+    for k, i in first.items():
+        x = ranks[i]
+        if b or (a and a != x):
+            continue
+        m = list(need)
+        m[x] -= 1
+        m[0] = 1
+        yield Move(t, ranks[:i] + (0,) + ranks[i + 1:], tuple(m))
+    for k, i in first.items():
+        x = ranks[i]
+        if b and x != a and (x != b):
+            continue
+        target = b if x == a else a
+        for j in range(i + 1, len(ranks)):
+            y = ranks[j]
+            if target and y != target:
+                continue
+            l = y if j < visible else -y
+            if (first[l] if l != k else second.get(k)) != j:
+                continue
+            m = list(need)
+            m[x] -= 1
+            m[y] -= 1
+            m[0] = 2
+            yield Move(t, ranks[:i] + (0,) + ranks[i + 1:j] + (0,) + ranks[j + 1:], tuple(m))
+
+
+def shared_realizations(template, hand):
+    # One decision, one physical hand. Reuse only immutable assignments.
+    from .master_budget import CURRENT
+    budget = CURRENT.get()
+    if hand[0] != 2 or not getattr(budget, 'share_assignments', False):
+        return _realizations(template, hand)
+    if getattr(budget, "physical_hand", None) != hand:
+        budget.physical_hand = hand
+        budget.assignments = {}
+    if template not in budget.assignments:
+        budget.assignments[template] = tuple(_two_joker_moves(template, hand))
+    return iter(budget.assignments[template])
+
+
 def _realizations(template, hand):
     ranks = template.ranks
     if len(ranks) > sum(hand):
@@ -802,7 +883,7 @@ def choose_opening(cpu, room, diamond_choice, config=Config()):
         cpu.__dict__.update(shadow.__dict__)
         action = baseline
     else:
-        if getattr(cpu, 'cpu_key', None) == diamond.MASTER_TAMAGO_CPU_KEY:
+        if getattr(cpu, 'cpu_key', None) in diamond.TAMAGO_POLICY_KEYS:
             from .master_tamago import after_draw
             action = after_draw(cpu, room)
         else:

@@ -11,7 +11,7 @@ from copy import copy
 import cpu_player as diamond
 from .master_budget import check
 from .opening_master import CAPACITY, ZERO, Template, bind_move, hand_counts, physically_possible, subtract
-from .opening_master import _realizations as realizations
+from .opening_master import shared_realizations as realizations
 from .master_alpha import ALPHA_POLICY_KEYS, TRUMP_VALUES, trump_replies
 from .post_all_out_master import knowledge_key
 from .revolution_master import catalog
@@ -288,7 +288,8 @@ def known_draw_finish(cpu, room):
     state.has_drawn = True
     from .indexed_control import IndexedControlSearch
 
-    search = IndexedControlSearch(child, state)
+    cls = ControlSearch if getattr(child, 'cpu_key', None) == diamond.MASTER_MAGURO_CPU_KEY else IndexedControlSearch
+    search = cls(child, state)
     move = search.finish()
     if move is None:
         return None
@@ -340,7 +341,8 @@ def choose_public_control(cpu, room):
             return play(cpu, room, active['sequence'], 'continue')
     from .indexed_control import IndexedControlSearch
 
-    search = IndexedControlSearch(cpu, room)
+    cls = ControlSearch if getattr(cpu, 'cpu_key', None) == diamond.MASTER_MAGURO_CPU_KEY else IndexedControlSearch
+    search = cls(cpu, room)
     finish = search.finish()
     if finish:
         cpu.master_public_control_trace = dict(reason='immediate_finish')

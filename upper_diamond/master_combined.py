@@ -20,10 +20,11 @@ def _choose_previous(cpu, room, diamond_choice):
 
     def after_opening(player, state):
         def after_second(subject, public):
-            return choose_post_all_out(subject, public, diamond_choice,
-                                       getattr(subject, 'post_all_out_master_config',
-                                               MateConfig(max_nodes=None, double_max_nodes=None)),
-                                       before_fallback=before_fallback)
+            maguro = getattr(subject, 'cpu_key', None) == diamond.MASTER_MAGURO_CPU_KEY
+            default = MateConfig(max_nodes=None, double_max_nodes=None,
+                                 collect_candidate_diagnostics=not maguro)
+            config = getattr(subject, 'post_all_out_master_config', default)
+            return choose_post_all_out(subject, public, diamond_choice, config, before_fallback=before_fallback)
         return choose_second_opening(player, state, after_second)
 
     # choose_opening already restricts initial searches to the first player.
@@ -35,6 +36,13 @@ def _choose_previous(cpu, room, diamond_choice):
 
 
 def _choose_combined(cpu, room, diamond_choice):
+    if getattr(cpu, 'cpu_key', None) == diamond.MASTER_MAGURO_CPU_KEY:
+        from .maguro_recovery import with_deferred_recovery
+        return with_deferred_recovery(cpu, room, diamond_choice, _select_master)
+    return _select_master(cpu, room, diamond_choice)
+
+
+def _select_master(cpu, room, diamond_choice):
     from .public_control import choose_public_control
     from .post_all_out_master import continue_plan as continue_post
     from .revolution_master import continue_plan as continue_revolution
@@ -120,6 +128,7 @@ def choose_combined(cpu, room, diamond_choice, *, selector=None):
         return naturalize_action(cpu, selector(cpu, room, diamond_choice))
     budget = Budget(time.perf_counter(), config)
     saved, rng_state = decision_snapshot(cpu)
+    budget.share_assignments = getattr(cpu, 'cpu_key', None) == diamond.MASTER_MAGURO_CPU_KEY
     token = CURRENT.set(budget)
     fallback_used = emergency = False
     old_hard = getattr(cpu, 'decision_hard_deadline', None)

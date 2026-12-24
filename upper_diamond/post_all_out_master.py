@@ -19,7 +19,7 @@ from .master_alpha import ALPHA_POLICY_KEYS, TRUMP_VALUES, trump_replies
 from .move_safety import special_exposed, uses_spare_natural, natural_sequence
 from registered_primes import registered_value_encodings
 from .opening_master import (CAPACITY, ZERO, LABELS, Move, Plan, Template,
-                             _realizations, bind_move, counts, hand_counts,
+                             shared_realizations as _realizations, bind_move, counts, hand_counts,
                              physically_possible, subtract, token_ranks)
 
 POLICY_PATH = Path(__file__).with_name('post_all_out_ceiling.json')
@@ -539,8 +539,20 @@ class Solver:
                     self.save_third_stage(trump, remaining)
         except SearchLimit:
             self.timed_out = True
-        return min(self.plans, key=lambda p: (p.model != 'public_control_sequence',
+        best = min(self.plans, key=lambda p: (p.model != 'public_control_sequence',
                    sequence_key(p.steps), sequence_key(p.pass_sequence))) if self.plans else None
+        if (getattr(self.cpu, 'cpu_key', None) == diamond.MASTER_MAGURO_CPU_KEY
+                and best and best.model == 'same_size_two_step_mate' and best.steps[0].size == 7):
+            # Use only previously certified lines. Keep X available until the tail.
+            def nine_key(plan):
+                lead, trump, *tail = plan.steps
+                return len(tail), -sum(trump.need[10:]), -trump.value, -lead.value
+
+            return min((p for p in self.plans if p.model == 'same_size_two_step_mate'
+                        and p.steps[0].size == 9 and not p.steps[0].need[0]
+                        and not p.steps[1].need[0] and all(m.cut for m in p.steps[2:-1])),
+                       key=nine_key, default=best)
+        return best
 
     def summary(self, best):
         return dict(policy_version=self.policy['version'], policy_sha256=self.policy_hash,

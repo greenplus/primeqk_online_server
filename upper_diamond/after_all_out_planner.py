@@ -308,6 +308,9 @@ def choose_after_all_out(cpu, room, fallback, config, *, before_fallback=None):
         return fallback(cpu, room)
     current_config = replace(config, hand_sizes=(len(cpu.hand),))
     base, owner, best, trace = evaluate_current_state(cpu, room, current_config)
+    if best is None and getattr(cpu, 'master_maguro_ax', False):
+        from .maguro_finish import supplement
+        owner, best = supplement(cpu, base, owner, trace)
     cpu.post_all_out_master_trace = trace
     cpu.post_all_out_master_three_step_cache = base.three_step_candidates
     cpu.post_all_out_master_double_cache = getattr(base, 'double_candidates', [])
@@ -320,6 +323,11 @@ def choose_after_all_out(cpu, room, fallback, config, *, before_fallback=None):
                 certain=certain_resources(cpu, room, config, base)))
             trace['planner'] = deepcopy(phase['log'])
         cpu.post_all_out_draw_phase = None
+        if getattr(cpu, 'master_maguro_resume', None):
+            from .maguro_mixed import resume
+            action = resume(cpu, room, best)
+            if action is not None:
+                return action
         return commit_current_plan(cpu, room, owner, best)
     if phase is None:
         phase = dict(knowledge=knowledge_key(cpu, room), log=dict(initial_hand=list(hand_counts(cpu.hand)),

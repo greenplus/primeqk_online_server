@@ -224,6 +224,14 @@ class Search:
             key=lambda move: (move.value, -move.size), default=None,
         )
 
+    def launch(self, plan):
+        return play_generalized(self, plan)
+
+    def follow(self, pending):
+        if isinstance(pending[2], GeneralizedPlan):
+            return continue_generalized(self, pending)
+        return None
+
     def finish(self, held):
         return next((move for move in self.by_need.get(held, ())
                      if not uses_spare_natural(move, held)), None)
@@ -693,6 +701,12 @@ def safe_exit(room):
     return diamond.CpuAction('pass')
 
 
+def play_backup(cpu, reason):
+    move = cpu.master_epsilon_deadline_move
+    # Only Maguro's guarded restoration can put 1729 in this slot.
+    return play(cpu, move, 'guard-restore' if revolution_move(move) else reason)
+
+
 def select(cpu, room, _fallback):
     generalized = getattr(cpu, 'master_epsilon_generalized', None)
     cpu.master_epsilon_generalized = None
@@ -712,7 +726,12 @@ def select(cpu, room, _fallback):
             if route.certainty or not opponent_can_recover(search, route.move):
                 return route_action(search, route)
 
-    finisher = ControlSearch(cpu, room)
+    if cpu.cpu_key == diamond.MASTER_MAGURO_CPU_KEY:
+        # BB-1 used the original finish enumeration and its move ordering.
+        from .public_control import ControlSearch as MaguroFinisher
+        finisher = MaguroFinisher(cpu, room)
+    else:
+        finisher = ControlSearch(cpu, room)
     finish = finisher.finish()
     if finish:
         return play(cpu, finish, 'finish', certain=True)
@@ -720,9 +739,15 @@ def select(cpu, room, _fallback):
     if action is not None:
         return action
 
-    search = Search(cpu, room)
+    search_type = Search
+    if cpu.cpu_key == diamond.MASTER_MAGURO_CPU_KEY:
+        from .maguro import is_revolution_turn
+        if is_revolution_turn(cpu, room):
+            from .maguro_revolution import MaguroSearch
+            search_type = MaguroSearch
+    search = search_type(cpu, room)
     if generalized:
-        action = continue_generalized(search, generalized)
+        action = search.follow(generalized)
         if action is not None:
             return action
     search.prepare()
@@ -766,10 +791,10 @@ def select(cpu, room, _fallback):
         for depth in (3, 4):
             plan = bounded_search(900, search.generalized, search.held, state, depth, field)
             if plan:
-                return play_generalized(search, plan)
+                return search.launch(plan)
         plan = bounded_search(850, search.decoy, moves)
         if plan:
-            return play_generalized(search, plan)
+            return search.launch(plan)
         unknown = any(card is None for card in state.queue)
         known_recovery = recovery_gain(state, len(cpu.hand), search.protected, room.has_drawn)
         if room.field:
@@ -796,7 +821,7 @@ def select(cpu, room, _fallback):
                     return play(cpu, move, 'setup')
         else:
             if cpu.master_epsilon_deadline_move:
-                return play(cpu, cpu.master_epsilon_deadline_move, 'preserve-ax')
+                return play_backup(cpu, 'preserve-ax')
         return draw_or_all_out(cpu, room, 'reshape')
 
 
@@ -807,6 +832,9 @@ def choose_epsilon(cpu, room, diamond_choice):
         cpu.master_epsilon_rally = None
         cpu.master_epsilon_recovery = None
         cpu.master_epsilon_generalized = None
+        if cpu.cpu_key == diamond.MASTER_MAGURO_CPU_KEY:
+            from .maguro import select_normal
+            return master_combined.choose_combined(cpu, room, diamond_choice, selector=select_normal)
         if cpu.cpu_key == diamond.MASTER_TAMAGO_CPU_KEY:
             from .master_tamago import choose
             return master_combined.choose_combined(cpu, room, diamond_choice, selector=choose)
@@ -815,7 +843,7 @@ def choose_epsilon(cpu, room, diamond_choice):
     if cpu.cpu_key in diamond.KAPPA_POLICY_KEYS:
         cpu.master_kappa_comeback = None
         cpu.master_kappa_recovery = None
-    if cpu.cpu_key == diamond.MASTER_TAMAGO_CPU_KEY:
+    if cpu.cpu_key in diamond.TAMAGO_POLICY_KEYS:
         cpu.master_tamago_line = None
     cpu.master_epsilon_deadline_move = None
 
@@ -825,7 +853,7 @@ def choose_epsilon(cpu, room, diamond_choice):
         player.master_epsilon_recovery = None
         player.master_epsilon_generalized = None
         if state.reverse_order and player.master_epsilon_deadline_move:
-            return play(player, player.master_epsilon_deadline_move, 'deadline-preserve-ax')
+            return play_backup(player, 'deadline-preserve-ax')
         return safe_exit(state)
 
     try:

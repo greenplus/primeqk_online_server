@@ -3853,6 +3853,8 @@ def record_failed_cpu_plan(player, room, consumed_cards) -> None:
             {card["card_id"] for card in consumed_cards}
             == {card["card_id"] for card in player.hand}
         )
+    if getattr(room, "completed_turns", 0) == 3 and getattr(room, "maguro_rally_width", 0):
+        room.maguro_fourth_miss = True
     if getattr(player, "cpu_key", None) in MASTER_PLANNING_CPU_KEYS:
         player.post_all_out_master_active = None
 
@@ -5830,6 +5832,10 @@ async def choose_room_cpu_action(room: Room, cpu: CpuPlayer):
         last_play_kind=room.last_play_kind, last_play_player_id=room.last_play_player_id,
         last_play_materials=deepcopy(room.last_play_materials),
         opening_all_out_failed=room.opening_all_out_failed,
+        maguro_paired=getattr(room, 'maguro_paired', False),
+        maguro_am_opening=bool(getattr(room, 'maguro_rally_width', 0)),
+        maguro_am_recovered=(room.completed_turns == 5 and getattr(room, 'maguro_fourth_miss', False)
+                             and len(room.field) == getattr(room, 'maguro_rally_width', 0)),
         revolution_recovery_context=deepcopy(getattr(room, 'revolution_recovery_context', None)),
     )
     action = await asyncio.to_thread(
@@ -7223,6 +7229,15 @@ async def handle_prime_play(player: Player, room: Room, data: dict) -> None:
                 if hand_is_burst(player, room.rule):
                     break
 
+        # Only public counts are forwarded to the CPU. Both must have
+        # missed a 12-card prime attempt, not an equation or a smaller play.
+        if (getattr(room, 'has_drawn', False) and len(played_cards) == len(drawn_penalties) == 12
+                and getattr(room, 'opening_all_out_failed', False)):
+            if room.completed_turns == 0:
+                room.maguro_first_miss = True
+            elif room.completed_turns == 1 and getattr(room, 'maguro_first_miss', False):
+                room.maguro_paired = True
+
         leader_id = record_pass_or_penalty(room, player)
 
         await player.send_hand_update()
@@ -7266,6 +7281,9 @@ async def handle_prime_play(player: Player, room: Room, data: dict) -> None:
     # 素数なら場に出し、対局中に出したプレイヤーごとの最大素数も記録する。
     play_text = score_cards_text(played_cards) + score_joker_suffix(played_cards, assigned_numbers)
     remember_largest_prime_play(room, player, original_number if convert_kjqj else number, play_text)
+    if (getattr(room, 'maguro_paired', False) and room.completed_turns == 2
+            and len(played_cards) in (5, 6)):
+        room.maguro_rally_width = len(played_cards)
     record_field_play(room, player, len(player.hand), play_kind="prime")
     push_to_reserve(room, played_cards)
     for c in played_cards:
@@ -7948,6 +7966,10 @@ async def start_game(
     room.first_player_id = room.current_turn_id
     room.completed_turns = 0
     room.opening_all_out_failed = False
+    room.maguro_first_miss = False
+    room.maguro_paired = False
+    room.maguro_rally_width = 0
+    room.maguro_fourth_miss = False
     if uses_turn_alternation:
         room.alternating_participant_ids = turn_alternation_participant_ids(waiting_players)
         room.last_alternating_first_player_id = room.first_player_id

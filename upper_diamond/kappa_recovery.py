@@ -56,14 +56,14 @@ def commit(cpu, room, kind, phase, action, *, candidate=None, **details):
     return diamond.platinum_commit_play(cpu, action)
 
 
-def all_out(cpu, room, kind, **details):
-    if kind == "kx" and getattr(cpu, "cpu_key", None) == diamond.MASTER_TAMAGO_CPU_KEY:
+def all_out(cpu, room, kind, *, inside_selector=True, **details):
+    if kind == "kx" and getattr(cpu, "cpu_key", None) in diamond.TAMAGO_POLICY_KEYS:
         from .master_tamago import before_recovery
         if action := before_recovery(cpu, room):
             return action
     if room.field:
         payload = diamond.build_composite_practice_all_out_payload(
-            cpu, room, rng=cpu.rng, require_invalid=True,
+            cpu, room, rng=cpu.rng, require_invalid=True, recovery=inside_selector,
         )
         action = "play_composite"
     else:
@@ -180,6 +180,11 @@ def choose_gain_recovery(cpu, room):
 
 def choose_before_diamond(cpu, room):
     from .kappa_comeback import choose_comeback
+    if getattr(cpu, 'master_maguro_resume', None):
+        from .maguro_mixed import resume
+        action = resume(cpu, room)
+        if action is not None:
+            return action
 
     if (room.reverse_order or room.rule.key != "std-11-n-c"
             or diamond.opening_master_continuation_allowed(cpu, room)):

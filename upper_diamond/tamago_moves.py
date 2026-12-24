@@ -90,7 +90,7 @@ class Catalog:
         for table in self.tables.values():
             candidates = table.by_length[sum(hand)]
             if candidates and (bits := candidates & table.match(hand)):
-                return next(realizations(table.templates[bits.bit_length() - 1], hand))
+                return next(iter(realizations(table.templates[bits.bit_length() - 1], hand)))
         return None
 
     def tail(self, hand):
