@@ -105,7 +105,9 @@ DIAMOND_POST_ALL_OUT_CONTEXTS = frozenset({
     "hand-advantage-lead",
     "hand-advantage-interference",
 })
+MASTER_TAKO_CPU_KEY = "master_tako_planner"
 MASTER_PLANNING_CPU_KEYS = frozenset({
+    MASTER_TAKO_CPU_KEY,
     "upper_diamond_planner", "special_diamond_planner", *ALPHA_POLICY_KEYS,
 })
 DIAMOND_PLANNING_CPU_KEYS = frozenset({"diamond_planner"}) | MASTER_PLANNING_CPU_KEYS
@@ -262,6 +264,9 @@ class CpuProfile:
             return False
         if self.prime_rules and getattr(rule, "prime_rule", None) not in self.prime_rules:
             return False
+        if self.key == MASTER_TAKO_CPU_KEY:
+            from upper_diamond.tako._table import available
+            return available()
         return True
 
     def to_payload(self) -> dict:
@@ -9828,6 +9833,29 @@ def choose_master_maguro_cpu_action(cpu, room, validator=None):
     return _choose_master_cpu_action(cpu, room, validator, choose)
 
 
+def choose_master_tako_cpu_action(cpu, room, validator=None):
+    # Use Maguro's existing knowledge, fallback and deadline machinery. These
+    # flags are private to the masked worker, never global selector changes.
+    paired = (room.rule.key == "std-11-n-c" and getattr(room, "maguro_paired", False)
+              and room.completed_turns >= 2 and len(room.field) <= 25)
+    key = cpu.cpu_key
+    try:
+        cpu.cpu_key = MASTER_MAGURO_CPU_KEY
+        if not paired:
+            cpu.master_kuroshio_enabled = True
+            return choose_master_maguro_cpu_action(cpu, room, validator)
+
+        from upper_diamond.tako import choose, verify_knowledge
+        if not getattr(cpu, "master_narwhal_verified", False):
+            cpu.master_narwhal_verified = verify_knowledge(cpu)
+        cpu.master_maguro_variant = "V7"
+        return _choose_master_cpu_action(cpu, room, validator, choose)
+    finally:
+        cpu.cpu_key = key
+        cpu.__dict__.pop("master_kuroshio_enabled", None)
+        cpu.__dict__.pop("master_maguro_variant", None)
+
+
 def _choose_master_cpu_action(cpu, room, validator, choose_combined):
     from copy import copy
 
@@ -10035,6 +10063,18 @@ CPU_PROFILES = {
             sample_key="master_epsilon_prime_table",
         ),
         action_selector=choose_master_maguro_cpu_action,
+    ),
+    MASTER_TAKO_CPU_KEY: CpuProfile(
+        key=MASTER_TAKO_CPU_KEY,
+        label="マスターCPU Tako",
+        description="マスターCPU Maguroと同じ知識で、1枚・2枚・6枚など、相手の初手の枚数に応じた返しを強化しました。互いに全出しに失敗した後は、相手に手番を渡さずに上がれるように手を組み立てます。",
+        rule_keys=("std-11-n-c",),
+        knowledge=CpuKnowledgeSpec(
+            source="sample_key",
+            load_timing="always",
+            sample_key="master_epsilon_prime_table",
+        ),
+        action_selector=choose_master_tako_cpu_action,
     ),
     "composite_practice": CpuProfile(
         key="composite_practice",

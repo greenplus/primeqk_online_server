@@ -34,6 +34,13 @@ def choose(cpu, room, fallback):
 
 
 def select_normal(cpu, room, fallback):
+    if getattr(cpu, 'master_kuroshio_enabled', False):
+        from .kuroshio.improved import choose
+        return choose(cpu, room, fallback, select_regular)
+    return select_regular(cpu, room, fallback)
+
+
+def select_regular(cpu, room, fallback):
     from .master_tamago import choose as ordinary
     if cpu.master_maguro_mode != 'T':
         from . import maguro_opening
