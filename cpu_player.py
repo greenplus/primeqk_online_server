@@ -106,8 +106,9 @@ DIAMOND_POST_ALL_OUT_CONTEXTS = frozenset({
     "hand-advantage-interference",
 })
 MASTER_TAKO_CPU_KEY = "master_tako_planner"
+MASTER_UNI_CPU_KEY = "master_uni_planner"
 MASTER_PLANNING_CPU_KEYS = frozenset({
-    MASTER_TAKO_CPU_KEY,
+    MASTER_TAKO_CPU_KEY, MASTER_UNI_CPU_KEY,
     "upper_diamond_planner", "special_diamond_planner", *ALPHA_POLICY_KEYS,
 })
 DIAMOND_PLANNING_CPU_KEYS = frozenset({"diamond_planner"}) | MASTER_PLANNING_CPU_KEYS
@@ -266,6 +267,9 @@ class CpuProfile:
             return False
         if self.key == MASTER_TAKO_CPU_KEY:
             from upper_diamond.tako._table import available
+            return available()
+        if self.key == MASTER_UNI_CPU_KEY:
+            from upper_diamond.uni import available
             return available()
         return True
 
@@ -428,6 +432,9 @@ def reset_cpu_game_state(cpu: CpuPlayer, initial_hand_size: Optional[int] = None
     # Master evaluators and committed branches contain the previous game's hand
     # and public context. Keep configuration, but never reuse them in a rematch.
     for name in tuple(vars(cpu)):
+        if name.startswith("nautilus_") or name == "counter_used":
+            delattr(cpu, name)
+            continue
         if name.startswith(("opening_master_", "second_opening_master_", "post_all_out_", "master_", "revolution_master_")) and not name.endswith("_config"):
             delattr(cpu, name)
     cpu.gold_active_plan = None
@@ -9856,6 +9863,11 @@ def choose_master_tako_cpu_action(cpu, room, validator=None):
         cpu.__dict__.pop("master_maguro_variant", None)
 
 
+def choose_master_uni_cpu_action(cpu, room, validator=None):
+    from upper_diamond.uni import dispatch
+    return dispatch(cpu, room, validator)
+
+
 def _choose_master_cpu_action(cpu, room, validator, choose_combined):
     from copy import copy
 
@@ -10075,6 +10087,18 @@ CPU_PROFILES = {
             sample_key="master_epsilon_prime_table",
         ),
         action_selector=choose_master_tako_cpu_action,
+    ),
+    MASTER_UNI_CPU_KEY: CpuProfile(
+        key=MASTER_UNI_CPU_KEY,
+        label="マスターCPU Uni",
+        description="マスターCPU Takoと同じ知識で、機械学習を取り入れたCPUです。",
+        rule_keys=("std-11-n-c",),
+        knowledge=CpuKnowledgeSpec(
+            source="sample_key",
+            load_timing="always",
+            sample_key="master_epsilon_prime_table",
+        ),
+        action_selector=choose_master_uni_cpu_action,
     ),
     "composite_practice": CpuProfile(
         key="composite_practice",

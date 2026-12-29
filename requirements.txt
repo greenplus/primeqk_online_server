@@ -3,3 +3,4 @@ uvicorn[standard]
 websockets
 httpx
 asyncpg
+numpy>=2.0,<3

@@ -113,6 +113,19 @@ class Index:
         return len(self.values)-bisect.bisect_left(self.values,v) if self.rev else bisect.bisect_right(self.values,v)
     def maxplay(self,h,w):
         return self.lib.highest(h,w)
+
+    @lru_cache(1024)
+    def probe_bytes(self,h,x,w,v):
+        """Uni's mode-0 probe. Cache immutable plans keyed by index and ranks."""
+        if h and 0 < w < 26 and self.maxplay(h,w) <= v:
+            return bytes(Plan(nodes=1,opp=sum(unpack(x))))
+        p=Plan()
+        with LOCK:
+            result=self.lib.probe(h,x,w,v,0,c.byref(p))
+        if result<0:
+            raise RuntimeError("Incomplete Uni probe")
+        return bytes(p)
+
     def query(self,h,up,samples,field,number,n,deck,mode,limit=18):
         p=Plan()
         hands=(U*len(samples))(*samples)
